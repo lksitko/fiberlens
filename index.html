@@ -1,0 +1,1038 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fiber Browser</title>
+<style>
+  :root {
+    --bg: #ffffff; --panel: #f6f7f9; --ink: #1d1f23; --muted: #6b7280; --line: #e3e5e9;
+    --cov: #e4e4e4; --m6a: #8e3a9e; --mean: #f08c2e; --meanfill: rgba(240,140,46,.28);
+    --nuc: #1f6fb2; --nucedge: #0a2c52; --roi: rgba(255,190,0,.22); --roiedge: #d98200; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  /* embedded in the split workspace: compact header, settings folded away until asked for */
+  body.embed header { padding: 4px 8px; gap: 6px; }
+  body.embed header button, body.embed header .chip { padding: 2px 8px; font-size: 12px; }
+  body.embed #region { font-size: 13px; width: 230px; }
+  body.embed .controls { display: none; }
+  body.embed.showSettings .controls { display: flex; }
+  body.embed .track-title { padding: 4px 0 2px; }
+  body.embed #newWinBtn, body.embed #splitBtn, body.embed #sessChip, body.embed #compareBtn { display: none; }
+  #settingsBtn { display: none; }
+  body.embed #settingsBtn { display: inline-block; }
+  body.embed #paneClose { display: inline-block; }
+  #paneClose { display: none; }
+  #region { font: 14px var(--mono); border: 1px solid transparent; padding: 3px 6px; border-radius: 4px; width: 260px; background: transparent; }
+  #region:hover, #region:focus { border-color: var(--line); outline: none; background: #fff; }
+  .chip { font-size: 12px; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
+  .spacer { flex: 1; }
+  button, select, input[type=number] { font: inherit; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 4px 10px; cursor: pointer; color: var(--ink); }
+  button:hover { background: var(--panel); }
+  button:disabled { color: #bbb; cursor: default; background: #fff; }
+  .btngroup { display: flex; }
+  .btngroup > * { border-radius: 0; margin-left: -1px; }
+  .btngroup > *:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+  .btngroup > *:last-child { border-radius: 0 6px 6px 0; }
+  #width { font-weight: 600; cursor: default; }
+  .controls { display: flex; align-items: center; gap: 16px; padding: 6px 12px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; font-size: 12px; }
+  .controls label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  .controls label b { color: var(--ink); font-weight: 600; font-family: var(--mono); }
+  .controls select, .controls input[type=number] { padding: 2px 6px; font-size: 12px; }
+  .controls input[type=number] { width: 70px; }
+  .controls input.small { width: 58px; }
+  #roiIn { font: 12px var(--mono); border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; width: 230px; }
+  .controls .group { display: flex; align-items: center; gap: 6px; padding-left: 12px; border-left: 1px solid var(--line); }
+  .controls .on { color: var(--ink); }
+  #main { position: relative; padding: 0 12px 20px; }
+  .track-title { font-size: 13px; padding: 10px 0 4px; display: flex; gap: 10px; align-items: baseline; }
+  .track-title .muted { color: var(--muted); }
+  .legend { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+  .sw { width: 14px; height: 8px; border-radius: 2px; display: inline-block; }
+  canvas { display: block; }
+  #heatwrap { position: relative; overflow-y: auto; overflow-x: hidden; }
+  #crosshair { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(0,0,0,.55); pointer-events: none; display: none; }
+  #sel { position: absolute; top: 0; bottom: 0; background: rgba(31,111,178,.12); border-left: 1px solid var(--nuc); border-right: 1px solid var(--nuc); pointer-events: none; display: none; }
+  #tip { position: fixed; pointer-events: none; background: #23262d; color: #f3f4f6; border-radius: 8px; padding: 8px 11px; font: 12px/1.5 var(--mono); box-shadow: 0 4px 16px rgba(0,0,0,.25); display: none; z-index: 10; max-width: 420px; }
+  #tip .h { font-weight: 700; margin-bottom: 2px; }
+  #tip .k { color: #9ca3af; }
+  #status { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); background: #23262d; color: #fff; padding: 6px 14px; border-radius: 999px; font-size: 12px; display: none; z-index: 20; }
+  #status.err { background: #b42318; }
+  #loading { position: absolute; inset: 0; background: rgba(255,255,255,.45); display: none; pointer-events: none; }
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: none; align-items: center; justify-content: center; z-index: 30; }
+  .modal > div { background: #fff; border-radius: 10px; padding: 18px 22px; max-width: 560px; box-shadow: 0 10px 40px rgba(0,0,0,.25); }
+  .modal h3 { margin: 0 0 10px; }
+  .modal td { padding: 3px 12px 3px 0; vertical-align: top; }
+  .modal td:first-child { font-family: var(--mono); white-space: nowrap; color: var(--muted); }
+  .menu { position: absolute; background: #fff; border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.12); display: none; z-index: 15; }
+  .menu button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; padding: 7px 14px; }
+  #filesDlg > div { width: min(860px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+  .slot { display: grid; grid-template-columns: 150px 1fr auto auto; gap: 6px; align-items: center; padding: 4px 6px; border-radius: 6px; border: 1px solid transparent; }
+  .slot.active { border-color: var(--nuc); background: #f2f7fc; }
+  .slot .lbl { font-weight: 600; } .slot .lbl small { display: block; font-weight: 400; color: var(--muted); }
+  .slot input, #fbPath { font: 12px var(--mono); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 100%; min-width: 0; }
+  .fb { border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; min-height: 0; flex: 1; }
+  .fb-bar { display: flex; gap: 6px; padding: 6px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  .fb-bar button { padding: 3px 8px; font-size: 12px; }
+  .fb-list { overflow-y: auto; height: min(300px, 30vh); min-height: 90px; font: 12px var(--mono); }
+  .fb-row { display: flex; gap: 10px; padding: 4px 10px; cursor: pointer; align-items: center; }
+  .fb-row:hover { background: #eef3f8; }
+  .fb-row .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fb-row .sz { color: var(--muted); white-space: nowrap; }
+  .fb-row.dim { color: #b0b4ba; cursor: default; } .fb-row.dim:hover { background: none; }
+  .tag { font-size: 10px; border-radius: 4px; padding: 0 5px; background: #fdecc8; color: #8a5a00; }
+  .recent { font: 11px var(--mono); color: var(--muted); }
+  .recent div { padding: 3px 6px; border-radius: 4px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .recent div:hover { background: var(--panel); color: var(--ink); }
+  .dlg-foot { display: flex; gap: 8px; align-items: center; }
+  .dlg-foot .msg { flex: 1; color: var(--muted); font-size: 12px; }
+  .dlg-foot .msg.err { color: #b42318; }
+  .primary { background: #1f6fb2; color: #fff; border-color: #1f6fb2; }
+  .primary:hover { background: #185a91; }
+</style>
+<meta name="fb-build" content="5ec111710aeb">
+<script src="b/5ec111710aeb/wasm-host.js?v=5ec111710aeb"></script><!-- browser build: answers /api/* locally -->
+</head>
+<body>
+<header>
+  <input id="region" spellcheck="false" title="Type a region (e.g. chrV:100000-110000) and press Enter">
+  <span class="chip" id="sessChip" title="Each window is an independent session with its own files"></span>
+  <button id="filesBtn" title="Choose BAM / FASTA / GFF files">Files</button>
+  <span class="chip" id="files" title="Click to change files" style="cursor:pointer"></span>
+  <span class="spacer"></span>
+  <label class="chip" title="Linked windows follow each other's region (pan / zoom / jump)" style="display:flex;gap:5px;align-items:center;cursor:pointer">
+    <input id="link" type="checkbox" style="margin:0"> link view</label>
+  <button id="settingsBtn" title="Show / hide this pane's display settings">⚙ Settings</button>
+  <button id="splitBtn" title="Open a split workspace: this dataset plus another one in the same window">Split view</button>
+  <button id="newWinBtn" title="Open another window with its own files">New window</button>
+  <button id="compareBtn" title="Overlay the mean m6A / footprint tracks of several open samples on one shared axis (repeat-length differences become white space)">Compare</button>
+  <button id="helpBtn" title="Help">?</button>
+  <button id="dlBtn">Download</button>
+  <button id="paneClose" title="Remove this pane from the workspace">×</button>
+  <div class="btngroup">
+    <button id="backBtn" disabled>Back</button>
+    <button id="leftBtn" title="Pan left">◀</button>
+    <button id="rightBtn" title="Pan right">▶</button>
+    <button id="outBtn" title="Zoom out">−</button>
+    <button id="inBtn" title="Zoom in">+</button>
+    <button id="width" disabled></button>
+  </div>
+</header>
+<div class="controls">
+  <label>Sort
+    <select id="sort">
+      <option value="cluster">cluster (m6A)</option>
+      <option value="cluster_nuc">cluster (footprints)</option>
+      <option value="accessibility">mean m6A in view</option>
+      <option value="start">read start</option>
+      <option value="end">read end</option>
+      <option value="strand">strand</option>
+    </select>
+  </label>
+  <label>m6A p ≥ <input id="thr" type="range" min="0.5" max="0.99" step="0.01" value="0.9"> <b id="thrVal">0.90</b></label>
+  <label>Max reads <input id="nreads" type="number" min="10" max="5000" step="50" value="500"></label>
+  <label title="Show reads from both strands, or only forward (+) / reverse (−) aligned reads">Strand
+    <select id="strand"><option value="all">all</option><option value="+">forward (+)</option><option value="-">reverse (−)</option></select></label>
+  <span class="group" title="Per-read labelling = m6A calls (at the current p threshold) / A sites over the WHOLE read. Reads outside the range are left out before sampling. Click the histogram to set the minimum.">
+    <span style="color:var(--muted)">read m6A</span>
+    <input id="fmin" class="small" type="number" min="0" max="100" step="0.5" placeholder="min"> –
+    <input id="fmax" class="small" type="number" min="0" max="100" step="0.5" placeholder="max"> %
+    <canvas id="labHist" style="cursor:crosshair"></canvas>
+    <span id="labMed" style="color:var(--muted);font-family:var(--mono);font-size:11px"></span>
+  </span>
+  <label title="Only show reads covering the whole window"><input id="span" type="checkbox"> spanning reads only</label>
+  <label id="nucLabel" title="Overlay fibertools footprint calls (ns/nl)"><input id="nuc" type="checkbox"> footprints</label>
+  <label id="nucOnlyLabel" title="Hide m6A calls and show only footprint blocks"><input id="nucOnly" type="checkbox"> footprints only</label>
+  <label id="nucSizeLabel" title="Only footprints within this length range are counted (leave blank for no limit)">size
+    <input id="nucMin" class="small" type="number" min="0" step="10" placeholder="min"> –
+    <input id="nucMax" class="small" type="number" min="0" step="10" placeholder="max"> bp</label>
+  <label id="nucOutlineLabel" title="Outline footprint blocks so neighbours that touch stay distinguishable (drawn when rows are 3 px or taller; set Row height to 4 px+)">outline
+    <select id="nucOutline"><option value="touch">where touching</option><option value="all">all</option><option value="off">off</option></select></label>
+  <label>Row height
+    <select id="rowh">
+      <option value="fit">fit</option><option value="1">1 px</option><option value="2">2 px</option>
+      <option value="4">4 px</option><option value="8">8 px</option><option value="14">14 px</option>
+    </select>
+  </label>
+  <label>Smoothing <select id="smooth">
+      <option value="auto">auto</option><option value="1">1 bp</option><option value="10">10 bp</option>
+      <option value="25">25 bp</option><option value="50">50 bp</option><option value="100">100 bp</option>
+    </select></label>
+  <button id="resample" title="Draw a different random subset of reads">Resample</button>
+  <span class="group" title="Highlight regions of interest. Comma-separate several; a region without a chromosome uses the current one. Shift-drag on the ruler or mean track adds one.">
+    <span style="color:var(--muted)">ROI</span>
+    <input id="roiIn" spellcheck="false" placeholder="e.g. 190500-190800, chrV:191200-191350">
+    <button id="roiClear" title="Remove all highlights" style="padding:2px 8px">×</button>
+  </span>
+</div>
+
+<div id="main">
+  <div id="stack" style="position:relative">
+    <canvas id="ruler"></canvas>
+    <canvas id="genes" style="display:none"></canvas>
+    <canvas id="seq" style="display:none"></canvas>
+    <div class="track-title">Mean accessibility
+      <span class="legend"><span class="sw" style="background:var(--mean)"></span>m6A</span>
+      <span class="legend" id="nucLegend" style="display:none"><span class="sw" style="background:var(--nuc)"></span>footprint occupancy</span>
+    </div>
+    <canvas id="mean"></canvas>
+    <div class="track-title">Single molecules <span class="muted" id="ncount"></span>
+      <span class="legend"><span class="sw" style="background:var(--m6a)"></span>m6A</span>
+      <span class="legend"><span class="sw" style="background:var(--cov)"></span>covered</span>
+      <span class="legend" id="nucLegend2" style="display:none"><span class="sw" style="background:var(--nuc);opacity:.55"></span>footprint</span>
+    </div>
+    <div id="heatwrap"><canvas id="heat"></canvas></div>
+    <div id="sel"></div>
+    <div id="crosshair"></div>
+    <div id="loading"></div>
+  </div>
+</div>
+
+<div id="tip"></div>
+<div id="status"></div>
+<div class="menu" id="dlMenu">
+  <button data-dl="png">Figure (PNG)</button>
+  <button data-dl="tsv">Reads in view (TSV)</button>
+  <button data-dl="json">Raw view data (JSON)</button>
+</div>
+<div class="modal" id="filesDlg"><div>
+  <h3 style="margin:0">Files</h3>
+  <div id="slots"></div>
+  <div class="fb">
+    <div class="fb-bar">
+      <button id="fbUp" title="Parent folder">↑</button>
+      <input id="fbPath" spellcheck="false" style="flex:1" title="Type a folder path and press Enter">
+      <span id="fbShortcuts" style="display:flex;gap:6px"></span>
+    </div>
+    <div class="fb-list" id="fbList"></div>
+  </div>
+  <div id="recentWrap" style="display:none"><div style="font-size:12px;color:var(--muted);margin-bottom:2px">Recent</div><div class="recent" id="recent"></div></div>
+  <div class="dlg-foot"><span class="msg" id="loadMsg"></span>
+    <button id="filesCancel">Cancel</button><button id="filesLoad" class="primary">Load</button></div>
+</div></div>
+<div class="modal" id="help"><div>
+  <h3>Fiber Browser</h3>
+  <table>
+    <tr><td>drag heatmap</td><td>pan left / right</td></tr>
+    <tr><td>drag ruler or mean track</td><td>select a region to zoom into</td></tr>
+    <tr><td>double-click</td><td>zoom in 2× around the cursor</td></tr>
+    <tr><td>ctrl/⌘ + scroll, pinch</td><td>zoom around the cursor</td></tr>
+    <tr><td>← → / − +</td><td>pan / zoom with the keyboard</td></tr>
+    <tr><td>shift + drag ruler/mean</td><td>add a highlighted region of interest (or type it in the ROI box)</td></tr>
+    <tr><td>click a read</td><td>copy its read ID to the clipboard</td></tr>
+    <tr><td>Back</td><td>previous view</td></tr>
+    <tr><td>New window</td><td>open another session with its own files; tick "link view" in both windows to keep them on the same region. If the windows use different references, load each one's reference FASTA: the references are aligned once (minimap2) and linked regions are converted through that alignment, so insertions line up</td></tr>
+    <tr><td>Files</td><td>choose the raw BAM, footprint BAM, FASTA and GFF; double-click a file to load straight away</td></tr>
+  </table>
+  <p style="color:var(--muted);margin-bottom:0">m6A calls come from MM/ML tags (A+a). Mean accessibility = methylated A / all A sites on the read's strand, among the displayed reads. Footprints come from a fibertools BED (ft extract --nuc) or ns/nl tags in a BAM. The view is kept in the URL, so you can bookmark it.</p>
+</div></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const MARGIN = 56, RULER_H = 44, MEAN_H = 110, GENE_H = 26, SEQ_H = 12;
+const css = getComputedStyle(document.documentElement);
+const C = k => css.getPropertyValue(k).trim();
+const hex = h => { h = h.replace('#',''); return [0,2,4].map(i => parseInt(h.substr(i,2),16)); };
+
+let meta = null, data = null, view = null, history_ = [], seed = 0;
+const QS = new URLSearchParams(location.search);
+const SID = QS.get('s') || '1';
+const EMBED = QS.has('embed'), WS = QS.get('ws');
+if (EMBED) document.body.classList.add('embed');
+// panes of one workspace only link with each other, not with separate windows
+const chan = 'BroadcastChannel' in window ? new BroadcastChannel(WS ? 'fiberbrowser-view-ws-' + WS : 'fiberbrowser-view') : null;
+const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+                set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+let order = [], rowLayout = null, fetchCtl = null, refetchTimer = null;
+
+const state = {
+  get thr() { return Math.round(parseFloat($('thr').value) * 255); },
+  get sort() { return $('sort').value; },
+  get n() { return parseInt($('nreads').value) || 500; },
+  get span() { return $('span').checked; },
+  get strand() { return $('strand').value; },
+  get fmin() { return parseFloat($('fmin').value) || 0; },
+  get fmax() { return parseFloat($('fmax').value) || 0; },
+  get nuc() { return $('nuc').checked && !!meta.nucBam; },
+  get nucOnly() { return $('nucOnly').checked && !!meta.nucBam; },
+  get nmin() { return parseInt($('nucMin').value) || 0; },
+  get nmax() { return parseInt($('nucMax').value) || 0; },
+};
+
+function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
+function fmtW(w) { return w >= 1e6 ? (w/1e6).toFixed(w%1e6?1:0)+' Mb' : w >= 1e3 ? (+(w/1e3).toFixed(1))+' kb' : w+' bp'; }
+function plotW() { return $('main').clientWidth - 24 - MARGIN; }
+function bp2x(bp) { return MARGIN + (bp - view.start) * plotW() / (view.end - view.start); }
+function x2bp(x) { return view.start + (x - MARGIN) * (view.end - view.start) / plotW(); }
+
+function status(msg, err, ms) {
+  const s = $('status'); s.textContent = msg; s.className = err ? 'err' : ''; s.style.display = msg ? 'block' : 'none';
+  if (ms) setTimeout(() => { if (s.textContent === msg) s.style.display = 'none'; }, ms);
+}
+
+function setupCanvas(cv, h) {
+  const dpr = window.devicePixelRatio || 1, w = $('main').clientWidth - 24;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); return ctx;
+}
+
+// ---------------------------------------------------------------- navigation
+function parseRegion(s) {
+  const m = s.replace(/,/g, '').trim().match(/^([^:\s]+)(?::(\d+)(?:-(\d+))?)?$/);
+  if (!m) return null;
+  const c = meta.contigs.find(c => c.name === m[1]); if (!c) return null;
+  let st = m[2] ? +m[2] : 0, en = m[3] ? +m[3] : Math.min(c.length, st + 10000);
+  if (m[2] && !m[3]) { st -= 5000; en = st + 10000; }
+  return clampView({ chrom: c.name, start: st, end: en });
+}
+function clampView(v) {
+  const len = meta.contigs.find(c => c.name === v.chrom).length;
+  let w = Math.max(50, Math.min(200000, Math.round(v.end - v.start)));
+  let st = Math.round(v.start); st = Math.max(0, Math.min(len - w, st));
+  return { chrom: v.chrom, start: st, end: Math.min(len, st + w) };
+}
+function go(v, push = true) {
+  v = clampView(v);
+  if (view && push && (v.start !== view.start || v.end !== view.end || v.chrom !== view.chrom)) {
+    history_.push(view); $('backBtn').disabled = false;
+  }
+  view = v; updateHeader(); writeHash(); fetchRegion();
+  if (!applyingLinked && !initialising) broadcastView();
+}
+// startup views are not broadcast (two panes loading at once would cross); a new pane asks instead
+let initialising = false;
+const LEAD = QS.has('lead');
+function broadcastView() {
+  if (chan && $('link').checked && view) chan.postMessage({ sid: SID, view, ref: meta?.paths?.fasta || null });
+}
+let applyingLinked = false;
+let linkToken = 0;
+function applyLinked(v, note) {
+  if (!meta.contigs.some(c => c.name === v.chrom)) { status(`Linked region ${v.chrom} is not in this window's BAM`, true, 4000); return; }
+  if (view && v.chrom === view.chrom && v.start === view.start && v.end === view.end) return;
+  applyingLinked = true; try { go(v); } finally { applyingLinked = false; }
+  if (note) status(note, false, 3500);
+}
+chan && (chan.onmessage = async e => {
+  const m = e.data;
+  // the compare page (experimental) speaks for its anchor session, so a window on that session still follows it
+  if (!$('link').checked || (m.sid === SID && !m.origin) || !meta?.loaded) return;
+  if (m.type === 'hello') {
+    // in a workspace only the first pane answers, so several panes starting together all follow it
+    if ((!WS || LEAD) && view) broadcastView();
+    return;
+  }
+  const myRef = meta.paths?.fasta || null, token = ++linkToken;
+  if (m.ref === myRef) return applyLinked(m.view);          // same reference (or neither has one): copy coordinates
+  // different references: convert through the reference alignment (built once, then cached)
+  for (let attempt = 0; attempt < 120 && token === linkToken; attempt++) {
+    const q = new URLSearchParams({ sid: SID, from: m.sid, chrom: m.view.chrom, start: m.view.start, end: m.view.end });
+    let j;
+    try { j = await (await fetch('/api/liftover?' + q)).json(); } catch (err) { j = { status: 'error', reason: err.message }; }
+    if (token !== linkToken) return;
+    if (j.status === 'ready') {
+      return applyLinked({ chrom: j.chrom, start: j.start, end: j.end },
+        j.exact ? '' : `Linked from S${m.sid}: edge of the region falls in sequence missing here; snapped to the nearest aligned position`);
+    }
+    if (j.status === 'error') {
+      if (meta.contigs.some(c => c.name === m.view.chrom)) applyLinked(m.view, `Linked by coordinates only: ${j.reason}`);
+      else status(`Cannot link: ${j.reason}`, true, 6000);
+      return;
+    }
+    status(`Aligning the two references for linking (one-off, about a minute)…`, false);
+    await new Promise(r => setTimeout(r, 3000));
+  }
+});
+function zoom(f, centerBp) {
+  const c = centerBp ?? (view.start + view.end) / 2, w = (view.end - view.start) * f;
+  const rel = (c - view.start) / (view.end - view.start);
+  go({ chrom: view.chrom, start: c - w * rel, end: c - w * rel + w });
+}
+function pan(frac) { const w = view.end - view.start; go({ chrom: view.chrom, start: view.start + w * frac, end: view.end + w * frac }); }
+function updateHeader() {
+  $('region').value = `${view.chrom}:${fmt(view.start)}-${fmt(view.end)}`;
+  $('width').textContent = fmtW(view.end - view.start);
+}
+function writeHash() {
+  const p = new URLSearchParams({ r: `${view.chrom}:${view.start}-${view.end}`, sort: state.sort, thr: $('thr').value,
+    n: state.n, span: +state.span, strand: state.strand, fmin: $('fmin').value, fmax: $('fmax').value, nuc: +$('nuc').checked, rowh: $('rowh').value,
+    nmin: $('nucMin').value, nmax: $('nucMax').value, outline: $('nucOutline').value, roi: roiText() });
+  history.replaceState(null, '', '#' + p.toString());
+  store.set('fb-hash-' + SID, p.toString());
+  // settings shared with the (experimental) compare page, so its curves use the same filters
+  saveShared({ thr: $('thr').value, nreads: $('nreads').value, span: +$('span').checked, strand: $('strand').value,
+    fmin: $('fmin').value, fmax: $('fmax').value, nucMin: $('nucMin').value, nucMax: $('nucMax').value, smooth: $('smooth').value });
+}
+// shared with the (experimental) compare page through the server, so it works across ports and browsers
+let sharedTimer = null;
+function saveShared(o) {
+  clearTimeout(sharedTimer);
+  sharedTimer = setTimeout(() => fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) }).catch(() => {}), 300);
+}
+function readHash() {
+  // a pane reloaded inside the workspace has no hash of its own: fall back to its last saved view
+  const p = new URLSearchParams(location.hash.slice(1) || store.get('fb-hash-' + SID) || '');
+  if (p.get('sort')) $('sort').value = p.get('sort');
+  if (p.get('thr')) $('thr').value = p.get('thr');
+  if (p.get('n')) $('nreads').value = p.get('n');
+  if (p.get('span')) $('span').checked = p.get('span') === '1';
+  if (p.get('nuc')) $('nuc').checked = p.get('nuc') === '1';
+  if (p.get('rowh')) $('rowh').value = p.get('rowh');
+  if (p.get('strand')) $('strand').value = p.get('strand');
+  if (p.has('fmin')) $('fmin').value = p.get('fmin');
+  if (p.has('fmax')) $('fmax').value = p.get('fmax');
+  if (p.has('nmin')) $('nucMin').value = p.get('nmin');
+  if (p.has('nmax')) $('nucMax').value = p.get('nmax');
+  if (p.get('outline')) $('nucOutline').value = p.get('outline');
+  if (p.has('roi')) { rois = parseROIs(p.get('roi')); $('roiIn').value = roiText(); }
+  $('thrVal').textContent = (+$('thr').value).toFixed(2);
+  return p.get('r') ? parseRegion(p.get('r')) : null;
+}
+
+// ---------------------------------------------------------------- data
+async function fetchRegion() {
+  if (fetchCtl) fetchCtl.abort();
+  fetchCtl = new AbortController();
+  $('loading').style.display = 'block';
+  const want = { ...view };
+  const q = new URLSearchParams({ chrom: view.chrom, start: view.start, end: view.end, n: state.n, thr: state.thr,
+    span: +state.span, seed, sid: SID, nmin: state.nmin, nmax: state.nmax, strand: state.strand, fmin: state.fmin, fmax: state.fmax });
+  try {
+    const r = await fetch('/api/region?' + q, { signal: fetchCtl.signal });
+    const j = await r.json();
+    if (j.error) throw new Error(j.error);
+    if (want.start !== view.start || want.end !== view.end) return;
+    data = j; prepare(); render();
+    status('');
+  } catch (e) {
+    if (e.name !== 'AbortError') status(e.message, true, 6000);
+  } finally {
+    $('loading').style.display = 'none';
+  }
+}
+
+function applyNucFilter() {
+  const lo = state.nmin, hi = state.nmax;
+  for (const r of data.reads) r.nucF = r.nuc.filter(([a, b]) => (!lo || b - a >= lo) && (!hi || b - a <= hi));
+  const W = data.end - data.start;
+  data.nucBp = new Float64Array(W + 1);
+  for (const r of data.reads) for (const [a, b] of r.nucF) { data.nucBp[Math.max(0, a)]++; data.nucBp[Math.min(W, b)]--; }
+  for (let i = 1; i <= W; i++) data.nucBp[i] += data.nucBp[i - 1];
+}
+
+function prepare() {
+  const W = data.end - data.start;
+  // per-bp aggregates for the mean tracks
+  data.covBp = new Float64Array(W + 1);
+  for (const r of data.reads) {
+    data.covBp[r.s]++; data.covBp[r.e]--;
+  }
+  for (let i = 1; i <= W; i++) data.covBp[i] += data.covBp[i-1];
+  applyNucFilter();
+  const sl = { '+': 'forward', '-': 'reverse' }[state.strand];
+  const filt = state.fmin || state.fmax;
+  $('ncount').textContent = `n = ${data.n}` + (sl ? ` ${sl}` : '')
+    + (filt ? ` (${data.passedExact ? '' : '~'}${fmt(data.passed)} of ${fmt(data.total)} reads pass the m6A filter)`
+            : data.total > data.n ? ` (sampled from ${fmt(data.total)})` : '');
+  drawLabHist();
+  $('files').textContent = meta.bam + (meta.nucBam ? '  +  footprints' : '');
+  const hasNuc = data.reads.some(r => r.hasNuc);
+  $('sort').querySelector('[value=cluster_nuc]').disabled = !data.orders.cluster_nuc;
+  if (state.sort === 'cluster_nuc' && !data.orders.cluster_nuc) $('sort').value = 'cluster';
+  if (meta.nucBam && !hasNuc && data.n) status('No footprint calls found for these reads', true, 3000);
+}
+
+// ---------------------------------------------------------------- per-read labelling histogram
+const HIST_W = 150, HIST_H = 26, HIST_MAX = 0.15;
+function drawLabHist() {
+  const ctx = (() => { const cv = $('labHist'), dpr = window.devicePixelRatio || 1;
+    cv.width = HIST_W * dpr; cv.height = HIST_H * dpr; cv.style.width = HIST_W + 'px'; cv.style.height = HIST_H + 'px';
+    const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); return c; })();
+  const vals = data?.labelling || [];
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, HIST_W, HIST_H);
+  if (!vals.length) { $('labMed').textContent = ''; return; }
+  const nb = 60, bins = new Array(nb).fill(0);
+  for (const v of vals) bins[Math.min(nb - 1, Math.floor(v / HIST_MAX * nb))]++;
+  const mx = Math.max(...bins), bw = HIST_W / nb, lo = state.fmin / 100, hi = state.fmax / 100;
+  bins.forEach((c, i) => {
+    const v = (i + .5) / nb * HIST_MAX, pass = (!lo || v >= lo) && (!hi || v <= hi);
+    ctx.fillStyle = pass ? C('--m6a') : '#c9c9cf';
+    const h = c / mx * (HIST_H - 4); ctx.fillRect(i * bw, HIST_H - h, Math.max(bw - .5, .5), h);
+  });
+  ctx.fillStyle = C('--ink');
+  for (const t of [lo, hi]) if (t) ctx.fillRect(Math.min(HIST_W - 1, t / HIST_MAX * HIST_W), 0, 1, HIST_H);
+  const sorted = [...vals].sort((a, b) => a - b), med = sorted[Math.floor(sorted.length / 2)];
+  $('labMed').textContent = `median ${(med * 100).toFixed(1)}%`;
+  $('labHist').title = `Whole-read m6A labelling of ${vals.length} reads (0–${HIST_MAX * 100}%; last bin includes higher). `
+    + `Median ${(med * 100).toFixed(1)}%, ${(100 * sorted.filter(v => v < 0.02).length / vals.length).toFixed(0)}% of reads below 2%. Click to set the minimum.`;
+}
+$('labHist').addEventListener('click', e => {
+  const x = e.offsetX; $('fmin').value = (x / HIST_W * HIST_MAX * 100).toFixed(1); onLabFilter();
+});
+function onLabFilter() { drawLabHist(); writeHash(); clearTimeout(refetchTimer); refetchTimer = setTimeout(fetchRegion, 400); }
+for (const id of ['fmin', 'fmax']) $(id).addEventListener('input', onLabFilter);
+
+// ---------------------------------------------------------------- rendering
+function render() {
+  if (!data) return;
+  order = data.orders[state.sort] || data.reads.map((_, i) => i);
+  $('nucLegend').style.display = $('nucLegend2').style.display = state.nuc ? '' : 'none';
+  drawRuler(); drawGenes(); drawSeq(); drawMean(); drawHeat();
+}
+
+function drawRuler() {
+  const ctx = setupCanvas($('ruler'), RULER_H), W = view.end - view.start, pw = plotW();
+  ctx.fillStyle = C('--panel'); ctx.fillRect(0, 0, MARGIN + pw, RULER_H);
+  const raw = W / (pw / 110), p10 = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * p10).find(s => s >= raw);
+  ctx.font = '11px ' + C('--mono'); ctx.fillStyle = C('--muted'); ctx.strokeStyle = '#c6c9cf'; ctx.textAlign = 'center';
+  for (let t = Math.ceil(view.start / step) * step; t <= view.end; t += step) {
+    const x = Math.round(bp2x(t)) + .5;
+    ctx.beginPath(); ctx.moveTo(x, RULER_H - 10); ctx.lineTo(x, RULER_H); ctx.stroke();
+    ctx.fillText(fmt(t), x, RULER_H - 16);
+  }
+  for (let t = Math.ceil(view.start / (step / 5)) * step / 5; t <= view.end; t += step / 5) {
+    const x = Math.round(bp2x(t)) + .5; ctx.beginPath(); ctx.moveTo(x, RULER_H - 4); ctx.lineTo(x, RULER_H); ctx.stroke();
+  }
+  ctx.textAlign = 'left'; ctx.fillStyle = C('--ink'); ctx.fillText(view.chrom, 4, 14);
+  drawROI(ctx, RULER_H, 1, true);
+}
+
+// ---------------------------------------------------------------- regions of interest
+let rois = [];
+function parseROIs(text) {
+  const out = [];
+  for (const tok of text.split(/[,;\s]+/).filter(Boolean)) {
+    const m = tok.replace(/_/g, '').match(/^(?:([^:]+):)?(\d+)-(\d+)$/);
+    if (!m) continue;
+    const a = +m[2], b = +m[3];
+    out.push({ chrom: m[1] || view?.chrom, start: Math.min(a, b), end: Math.max(a, b) });
+  }
+  return out;
+}
+function roiText() { return rois.map(r => `${r.chrom}:${r.start}-${r.end}`).join(', '); }
+function setROIs(list) { rois = list; $('roiIn').value = roiText(); writeHash(); render(); }
+// shade each ROI on a canvas; `scale` is the canvas px per CSS px (1 for setupCanvas canvases, dpr for the heatmap)
+function drawROI(ctx, h, scale, label) {
+  if (!view) return;
+  for (const r of rois) {
+    if (r.chrom !== view.chrom || r.end <= view.start || r.start >= view.end) continue;
+    const x0 = Math.max(MARGIN, bp2x(r.start)) * scale, x1 = Math.min(MARGIN + plotW(), bp2x(r.end)) * scale;
+    ctx.fillStyle = C('--roi'); ctx.fillRect(x0, 0, Math.max(x1 - x0, scale), h);
+    ctx.fillStyle = C('--roiedge');
+    if (r.start >= view.start) ctx.fillRect(x0, 0, scale, h);
+    if (r.end <= view.end) ctx.fillRect(x1 - scale, 0, scale, h);
+    if (label) {
+      ctx.font = 'bold 10px ' + C('--mono'); ctx.textAlign = 'center';
+      ctx.fillText(`${fmt(r.end - r.start)} bp`, (x0 + x1) / 2, 12);
+    }
+  }
+}
+
+function drawGenes() {
+  const cv = $('genes');
+  if (!data.genes || !data.genes.length) { cv.style.display = 'none'; return; }
+  cv.style.display = ''; const ctx = setupCanvas(cv, GENE_H);
+  ctx.font = 'italic 11px sans-serif'; ctx.fillStyle = '#1e3a5f'; ctx.strokeStyle = '#1e3a5f';
+  for (const g of data.genes) {
+    const x0 = Math.max(MARGIN, bp2x(g.start)), x1 = Math.min(MARGIN + plotW(), bp2x(g.end)), y = 17;
+    ctx.fillRect(x0, y - 3, x1 - x0, 6);
+    ctx.fillStyle = '#fff';
+    for (let x = x0 + 12; x < x1 - 6; x += 30) {
+      ctx.beginPath(); const d = g.strand === '-' ? -3 : 3;
+      ctx.moveTo(x - d, y - 2); ctx.lineTo(x + d, y); ctx.lineTo(x - d, y + 2); ctx.fill();
+    }
+    ctx.fillStyle = '#1e3a5f';
+    ctx.textAlign = 'center'; ctx.fillText(g.name, Math.max(x0 + 20, Math.min(x1 - 20, (x0 + x1) / 2)), 9);
+  }
+}
+
+function drawSeq() {
+  const cv = $('seq');
+  if (!data.seq) { cv.style.display = 'none'; return; }
+  cv.style.display = ''; const ctx = setupCanvas(cv, SEQ_H), W = view.end - view.start, pw = plotW();
+  const col = { A: '#4caf50', C: '#2b6cb0', G: '#f2a93b', T: '#d64545' };
+  const bpPx = pw / W;
+  ctx.font = '10px ' + C('--mono'); ctx.textAlign = 'center';
+  for (let i = 0; i < W; i++) {
+    const x = bp2x(view.start + i); ctx.fillStyle = col[data.seq[i]] || '#999';
+    ctx.fillRect(x, 0, Math.max(bpPx, 1), SEQ_H);
+    if (bpPx >= 9) { ctx.fillStyle = '#fff'; ctx.fillText(data.seq[i], x + bpPx / 2, SEQ_H - 2); }
+  }
+}
+
+function smoothBp() {
+  const v = $('smooth').value; if (v !== 'auto') return +v;
+  return Math.max(1, Math.round((view.end - view.start) / plotW() * 2));
+}
+
+function meanCurves() {
+  // per-pixel m6A fraction and footprint occupancy, using a centred window of `smoothBp` bp
+  const W = data.end - data.start, pw = Math.floor(plotW()), thr = state.thr;
+  const callsBp = new Float64Array(W);
+  for (const r of data.reads) for (let i = 0; i < r.c.length; i++) if (r.p[i] >= thr) callsBp[r.c[i]]++;
+  const cs = new Float64Array(W + 1), ss = new Float64Array(W + 1), cv = new Float64Array(W + 1), nu = new Float64Array(W + 1);
+  for (let i = 0; i < W; i++) { cs[i+1] = cs[i] + callsBp[i]; ss[i+1] = ss[i] + data.sitesBp[i]; cv[i+1] = cv[i] + data.covBp[i]; nu[i+1] = nu[i] + data.nucBp[i]; }
+  const h = smoothBp() / 2, m6a = new Float64Array(pw).fill(NaN), nuc = new Float64Array(pw).fill(NaN);
+  for (let px = 0; px < pw; px++) {
+    const c = (px + .5) * W / pw;
+    const a = Math.max(0, Math.floor(c - h)), b = Math.min(W, Math.max(a + 1, Math.ceil(c + h)));
+    const s = ss[b] - ss[a]; if (s > 0) m6a[px] = (cs[b] - cs[a]) / s;
+    const cov = cv[b] - cv[a]; if (cov > 0) nuc[px] = (nu[b] - nu[a]) / cov;
+  }
+  return { m6a, nuc, callsBp };
+}
+
+function drawMean() {
+  const ctx = setupCanvas($('mean'), MEAN_H), pw = Math.floor(plotW()), top = 8, h = MEAN_H - 18;
+  const { m6a, nuc } = meanCurves(); data.curves = { m6a, nuc };
+  const ymax = 1, y = v => top + h - v / ymax * h;
+  ctx.font = '11px ' + C('--mono'); ctx.fillStyle = C('--muted'); ctx.textAlign = 'right'; ctx.strokeStyle = C('--line');
+  for (const t of [0, .5, 1]) {
+    ctx.fillText(t.toFixed(1), MARGIN - 8, y(t) + 4);
+    ctx.beginPath(); ctx.moveTo(MARGIN, Math.round(y(t)) + .5); ctx.lineTo(MARGIN + pw, Math.round(y(t)) + .5); ctx.stroke();
+  }
+  const path = (arr, fill) => {
+    ctx.beginPath(); let on = false, firstX = 0;
+    for (let px = 0; px < pw; px++) {
+      const v = arr[px], x = MARGIN + px + .5;
+      if (isNaN(v)) { if (on && fill) { ctx.lineTo(x, y(0)); ctx.lineTo(firstX, y(0)); } on = false; continue; }
+      if (!on) { firstX = x; if (fill) { ctx.moveTo(x, y(0)); ctx.lineTo(x, y(v)); } else ctx.moveTo(x, y(v)); on = true; }
+      else ctx.lineTo(x, y(v));
+    }
+    if (on && fill) { ctx.lineTo(MARGIN + pw, y(0)); ctx.lineTo(firstX, y(0)); }
+  };
+  path(m6a, true); ctx.fillStyle = C('--meanfill'); ctx.fill();
+  path(m6a, false); ctx.strokeStyle = C('--mean'); ctx.lineWidth = 1.2; ctx.stroke();
+  if (state.nuc) { path(nuc, false); ctx.strokeStyle = C('--nuc'); ctx.lineWidth = 1.2; ctx.stroke(); }
+  ctx.lineWidth = 1;
+  drawROI(ctx, MEAN_H, 1);
+}
+
+function heatHeight(n) {
+  const rh = $('rowh').value;
+  if (rh === 'fit') {
+    const avail = window.innerHeight - $('heatwrap').getBoundingClientRect().top + window.scrollY - 24;
+    return { total: Math.max(240, avail), rowH: Math.max(240, avail) / Math.max(n, 1), viewport: Math.max(240, avail) };
+  }
+  const rowH = +rh, avail = Math.max(240, window.innerHeight - $('heatwrap').getBoundingClientRect().top + window.scrollY - 24);
+  return { total: Math.max(rowH * n, 20), rowH, viewport: Math.min(avail, Math.max(rowH * n, 20)) };
+}
+
+function drawHeat() {
+  const n = order.length, { total, rowH, viewport } = heatHeight(n);
+  $('heatwrap').style.height = viewport + 'px';
+  const cv = $('heat'), dpr = window.devicePixelRatio || 1, wCss = $('main').clientWidth - 24;
+  const pw = Math.floor(plotW() * dpr), H = Math.max(1, Math.round(total * dpr)), X0 = Math.round(MARGIN * dpr);
+  cv.width = Math.round(wCss * dpr); cv.height = H; cv.style.width = wCss + 'px'; cv.style.height = total + 'px';
+  const ctx = cv.getContext('2d');
+  rowLayout = { rowH, n };
+  if (!n) { ctx.font = `${13*dpr}px sans-serif`; ctx.fillStyle = C('--muted'); ctx.fillText('No reads in this window', X0, 30 * dpr); return; }
+
+  const W = data.end - data.start, sx = pw / W, thr = state.thr, showNuc = state.nuc || state.nucOnly, showM6a = !state.nucOnly;
+  const covA = new Float32Array(pw * H), callA = new Float32Array(pw * H), nucA = new Float32Array(pw * H), edgeA = new Float32Array(pw * H);
+  const rowCall = new Uint8Array(pw), rowNuc = new Uint8Array(pw), rowEdgeV = new Uint8Array(pw), rowOut = new Uint8Array(pw);
+  const rH = rowH * dpr, gap = rH >= 4 * dpr ? Math.max(1, Math.round(dpr)) : 0;
+  // outlines need rows tall enough to read; on sub-3px rows the edges just add speckle
+  const outline = showNuc && rowH >= 3 ? $('nucOutline').value : 'off', ew = Math.max(1, Math.round(dpr));
+  for (let k = 0; k < n; k++) {
+    const r = data.reads[order[k]];
+    let y0 = Math.floor(k * rH), y1 = Math.max(y0 + 1, Math.floor((k + 1) * rH) - gap);
+    if (y0 >= H) break; y1 = Math.min(y1, H);
+    const x0 = Math.max(0, Math.floor(r.s * sx)), x1 = Math.min(pw, Math.max(x0 + 1, Math.ceil(r.e * sx)));
+    rowCall.fill(0, x0, x1); rowNuc.fill(0, x0, x1); rowEdgeV.fill(0, x0, x1); rowOut.fill(0, x0, x1);
+    if (showM6a) for (let i = 0; i < r.c.length; i++) if (r.p[i] >= thr) rowCall[Math.min(pw - 1, Math.floor(r.c[i] * sx))] = 1;
+    let anyOut = false;
+    if (showNuc) {
+      const blocks = r.nucF.map(([a, b]) => { const xa = Math.floor(a * sx); return [xa, Math.max(xa + 1, Math.ceil(b * sx))]; });
+      blocks.forEach(([xa, xb], j) => {
+        rowNuc.fill(1, Math.max(0, xa), Math.min(pw, xb));
+        if (outline === 'off' || xb - xa < 3 * ew) return;
+        // 'touch' outlines only blocks that visually merge with a neighbour (< 2 px apart)
+        const touches = outline === 'all'
+          || (j > 0 && xa - blocks[j - 1][1] < 2 * ew) || (j < blocks.length - 1 && blocks[j + 1][0] - xb < 2 * ew);
+        if (!touches) return;
+        anyOut = true;
+        for (let e = 0; e < ew; e++) {
+          if (xa + e >= 0 && xa + e < pw) rowEdgeV[xa + e] = 1;
+          if (xb - 1 - e >= 0 && xb - 1 - e < pw) rowEdgeV[xb - 1 - e] = 1;
+        }
+        rowOut.fill(1, Math.max(0, xa), Math.min(pw, xb));
+      });
+    }
+    const hEdges = anyOut && y1 - y0 >= 4 * ew;   // top/bottom outline only when rows are tall enough
+    for (let y = y0; y < y1; y++) {
+      const o = y * pw, rim = hEdges && (y < y0 + ew || y >= y1 - ew);
+      for (let x = x0; x < x1; x++) {
+        covA[o + x]++; callA[o + x] += rowCall[x]; nucA[o + x] += rowNuc[x];
+        if (anyOut && (rowEdgeV[x] || (rim && rowOut[x]))) edgeA[o + x]++;
+      }
+    }
+  }
+  const img = ctx.createImageData(pw, H), px = img.data;
+  const cov = hex(C('--cov')), m6a = hex(C('--m6a')), nucC = hex(C('--nuc')), edgeC = hex(C('--nucedge')), NUC_ALPHA = state.nucOnly ? 0.85 : 0.5;
+  for (let i = 0; i < pw * H; i++) {
+    const cv_ = covA[i]; if (!cv_) continue;
+    const f = callA[i] / cv_, g = nucA[i] / cv_ * NUC_ALPHA, e = edgeA[i] / cv_, o = i * 4;
+    let r = cov[0] + (m6a[0] - cov[0]) * f, gg = cov[1] + (m6a[1] - cov[1]) * f, b = cov[2] + (m6a[2] - cov[2]) * f;
+    if (g) { r += (nucC[0] - r) * g; gg += (nucC[1] - gg) * g; b += (nucC[2] - b) * g; }
+    if (e) { r += (edgeC[0] - r) * e; gg += (edgeC[1] - gg) * e; b += (edgeC[2] - b) * e; }
+    px[o] = r; px[o + 1] = gg; px[o + 2] = b; px[o + 3] = 255;
+  }
+  ctx.putImageData(img, X0, 0);
+  drawROI(ctx, H, dpr);
+  if (rH >= 10 * dpr) {      // strand marks in the margin when rows are tall
+    ctx.font = `${10 * dpr}px ${C('--mono')}`; ctx.fillStyle = C('--muted'); ctx.textAlign = 'right';
+    for (let k = 0; k < n; k++) ctx.fillText(data.reads[order[k]].strand, X0 - 6 * dpr, (k + .75) * rH);
+  }
+}
+
+// ---------------------------------------------------------------- hover / tooltip
+function readAt(clientY) {
+  if (!rowLayout) return null;
+  const rect = $('heat').getBoundingClientRect(), y = clientY - rect.top;
+  const k = Math.floor(y / rowLayout.rowH); if (k < 0 || k >= order.length) return null;
+  return data.reads[order[k]];
+}
+
+function showTip(e) {
+  if (!data) return;
+  const stack = $('stack').getBoundingClientRect(), x = e.clientX - stack.left;
+  if (x < MARGIN || x > MARGIN + plotW()) { hideTip(); return; }
+  const bp = Math.floor(x2bp(x)), rel = bp - data.start, px = Math.floor(x - MARGIN);
+  const ch = $('crosshair'); ch.style.display = 'block'; ch.style.left = x + 'px';
+  let html = `<div class="h">${view.chrom}:${fmt(bp + 1)}</div>`;
+  if (data.seq) html += `<span class="k">base</span> ${data.seq[rel] || ''}<br>`;
+  const m = data.curves?.m6a[px], nu = data.curves?.nuc[px];
+  html += `<span class="k">mean m6A</span> ${isNaN(m) ? '–' : m.toFixed(3)}`;
+  if (state.nuc) html += `<br><span class="k">nuc occupancy</span> ${isNaN(nu) ? '–' : nu.toFixed(3)}`;
+  const inHeat = e.target === $('heat');
+  if (inHeat && rowLayout.rowH >= 1) {
+    const r = readAt(e.clientY);
+    if (r) {
+      const tol = Math.max(1, Math.round((view.end - view.start) / plotW()));
+      let best = null;
+      for (let i = 0; i < r.c.length; i++) if (Math.abs(r.c[i] - rel) <= tol && (!best || r.p[i] > best)) best = r.p[i];
+      const inNuc = r.nucF.find(([a, b]) => rel >= a && rel < b), anyFp = r.nuc.find(([a, b]) => rel >= a && rel < b);
+      html += `<br><br><span class="k">read</span> ${r.id.slice(0, 8)}… (${r.strand})`
+        + `<br><span class="k">read m6A</span> ${(r.lab * 100).toFixed(2)}% of A (whole read)`
+        + `<br><span class="k">span</span> ${fmt(r.start + 1)}–${fmt(r.end)} (${fmtW(r.end - r.start)})`
+        + `<br><span class="k">m6A here</span> ${rel < r.s || rel >= r.e ? 'not covered' : best ? `p=${(best / 255).toFixed(2)}` : 'none (p<0.5)'}`;
+      if (state.nuc && !r.hasNuc) html += `<br><span class="k">footprint</span> none called for this read (absent from file)`;
+      if (state.nuc && r.hasNuc) html += `<br><span class="k">footprint</span> ${inNuc ? `${fmt(data.start + inNuc[0] + 1)}–${fmt(data.start + inNuc[1])} (${inNuc[1] - inNuc[0]} bp)`
+        : anyFp ? `no (${anyFp[1] - anyFp[0]} bp footprint outside size filter)` : 'no'}`;
+    }
+  }
+  const tip = $('tip'); tip.innerHTML = html; tip.style.display = 'block';
+  const tw = tip.offsetWidth; tip.style.left = (e.clientX + 16 + tw > innerWidth ? e.clientX - tw - 16 : e.clientX + 16) + 'px';
+  tip.style.top = (e.clientY + 14) + 'px';
+}
+function hideTip() { $('tip').style.display = 'none'; $('crosshair').style.display = 'none'; }
+
+// ---------------------------------------------------------------- mouse interaction
+let drag = null;
+$('stack').addEventListener('mousedown', e => {
+  if (e.button !== 0 || !view) return;
+  const stack = $('stack').getBoundingClientRect(), x = e.clientX - stack.left;
+  if (x < MARGIN) return;
+  const mode = e.target === $('heat') ? 'pan' : 'select';
+  drag = { mode: mode === 'select' && e.shiftKey ? 'roi' : mode, x0: e.clientX, x, moved: false, view: { ...view } };
+  e.preventDefault();
+});
+window.addEventListener('mousemove', e => {
+  if (!drag) { if ($('stack').contains(e.target)) showTip(e); else hideTip(); return; }
+  const dx = e.clientX - drag.x0; if (Math.abs(dx) > 3) drag.moved = true;
+  hideTip();
+  if (drag.mode === 'pan') {
+    for (const id of ['heat', 'mean', 'genes', 'seq']) $(id).style.transform = `translateX(${dx}px)`;
+  } else {
+    const stack = $('stack').getBoundingClientRect(), x = Math.max(MARGIN, Math.min(MARGIN + plotW(), e.clientX - stack.left));
+    const s = $('sel'); s.style.display = 'block';
+    s.style.background = drag.mode === 'roi' ? 'var(--roi)' : ''; s.style.borderColor = drag.mode === 'roi' ? 'var(--roiedge)' : ''; s.style.left = Math.min(x, drag.x) + 'px'; s.style.width = Math.abs(x - drag.x) + 'px';
+  }
+});
+window.addEventListener('mouseup', e => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  for (const id of ['heat', 'mean', 'genes', 'seq']) $(id).style.transform = '';
+  $('sel').style.display = 'none';
+  if (!d.moved) {
+    if (d.mode === 'pan') { const r = readAt(e.clientY); if (r) { navigator.clipboard?.writeText(r.id); status('Copied read ID ' + r.id, false, 2000); } }
+    return;
+  }
+  if (d.mode === 'pan') {
+    const dbp = (e.clientX - d.x0) * (d.view.end - d.view.start) / plotW();
+    go({ chrom: d.view.chrom, start: d.view.start - dbp, end: d.view.end - dbp });
+  } else {
+    const stack = $('stack').getBoundingClientRect();
+    const a = x2bp(Math.max(MARGIN, Math.min(d.x, e.clientX - stack.left))), b = x2bp(Math.min(MARGIN + plotW(), Math.max(d.x, e.clientX - stack.left)));
+    if (d.mode === 'roi') { if (b - a >= 1) setROIs([...rois, { chrom: view.chrom, start: Math.round(a), end: Math.round(b) }]); }
+    else if (b - a >= 20) go({ chrom: view.chrom, start: a, end: b });
+  }
+});
+$('stack').addEventListener('mouseleave', () => { if (!drag) hideTip(); });
+$('stack').addEventListener('dblclick', e => {
+  const stack = $('stack').getBoundingClientRect(), x = e.clientX - stack.left;
+  if (x >= MARGIN) zoom(0.5, x2bp(x));
+});
+$('stack').addEventListener('wheel', e => {
+  if (!(e.ctrlKey || e.metaKey) || !view) return;
+  e.preventDefault();
+  const stack = $('stack').getBoundingClientRect();
+  clearTimeout(wheelTimer); wheelAcc *= Math.exp(e.deltaY * 0.01); wheelBp = x2bp(e.clientX - stack.left);
+  wheelTimer = setTimeout(() => { zoom(wheelAcc, wheelBp); wheelAcc = 1; }, 150);
+}, { passive: false });
+let wheelTimer = null, wheelAcc = 1, wheelBp = 0;
+
+// ---------------------------------------------------------------- controls
+$('region').addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const v = parseRegion($('region').value);
+  if (v) { go(v); $('region').blur(); } else status('Could not parse region — try chrV:100000-110000', true, 4000);
+});
+$('inBtn').onclick = () => zoom(0.5);
+$('outBtn').onclick = () => zoom(2);
+$('leftBtn').onclick = () => pan(-0.5);
+$('rightBtn').onclick = () => pan(0.5);
+$('backBtn').onclick = () => { if (!history_.length) return; go(history_.pop(), false); $('backBtn').disabled = !history_.length; };
+$('resample').onclick = () => { seed++; fetchRegion(); };
+$('thr').oninput = () => {
+  $('thrVal').textContent = (+$('thr').value).toFixed(2); render(); writeHash();
+  if (['cluster', 'accessibility'].includes(state.sort) || state.fmin || state.fmax) { clearTimeout(refetchTimer); refetchTimer = setTimeout(fetchRegion, 400); }
+};
+for (const id of ['sort', 'rowh', 'smooth']) $(id).onchange = () => { render(); writeHash(); };
+$('nuc').onchange = () => { if (!$('nuc').checked) $('nucOnly').checked = false; render(); writeHash(); };
+$('nucOnly').onchange = () => { if ($('nucOnly').checked) $('nuc').checked = true; render(); writeHash(); };
+$('span').onchange = () => { writeHash(); fetchRegion(); };
+$('link').onchange = () => {
+  store.set('fb-link-' + SID + (WS ? '-ws' : ''), $('link').checked ? '1' : '0');
+  if ($('link').checked) broadcastView();
+};
+{ const v = store.get('fb-link-' + SID + (WS ? '-ws' : '')); $('link').checked = v === null ? EMBED : v === '1'; }
+$('settingsBtn').onclick = () => { document.body.classList.toggle('showSettings'); render(); };
+$('paneClose').onclick = () => parent.postMessage({ type: 'fb-close-pane', sid: SID }, location.origin);
+$('splitBtn').onclick = async () => {
+  const { sid } = await (await fetch('/api/session/new')).json();
+  location.href = `/workspace.html?panes=${SID},${sid}`;
+};
+$('compareBtn').onclick = () => {
+  // carry this window's settings over so the compare curves are computed the same way
+  const q = new URLSearchParams({ from: SID, thr: $('thr').value, nreads: state.n, span: +state.span, strand: state.strand,
+    fmin: $('fmin').value, fmax: $('fmax').value, nucMin: $('nucMin').value, nucMax: $('nucMax').value,
+    smooth: $('smooth').value, fp: +$('nuc').checked });
+  if (view) q.set('r', `${view.chrom}:${view.start}-${view.end}`);
+  window.open('/compare.html?' + q, '_blank');
+};
+$('newWinBtn').onclick = async () => {
+  const { sid } = await (await fetch('/api/session/new')).json();
+  const h = view ? '#' + new URLSearchParams({ r: `${view.chrom}:${view.start}-${view.end}` }) : '';
+  window.open(`${location.pathname}?s=${sid}${h}`, '_blank');
+};
+$('strand').onchange = () => { writeHash(); fetchRegion(); };
+for (const id of ['nucMin', 'nucMax']) $(id).oninput = () => {
+  if (!data) return;
+  applyNucFilter(); render(); writeHash();
+  if (state.sort === 'cluster_nuc') { clearTimeout(refetchTimer); refetchTimer = setTimeout(fetchRegion, 500); }
+};
+$('nucOutline').onchange = () => { render(); writeHash(); };
+$('roiIn').addEventListener('keydown', e => { if (e.key === 'Enter') { setROIs(parseROIs($('roiIn').value)); $('roiIn').blur(); } });
+$('roiIn').addEventListener('change', () => setROIs(parseROIs($('roiIn').value)));
+$('roiClear').onclick = () => setROIs([]);
+$('nreads').onchange = () => { writeHash(); fetchRegion(); };
+$('helpBtn').onclick = () => $('help').style.display = 'flex';
+$('help').onclick = () => $('help').style.display = 'none';
+$('dlBtn').onclick = e => {
+  const m = $('dlMenu'), r = $('dlBtn').getBoundingClientRect();
+  m.style.display = m.style.display === 'block' ? 'none' : 'block'; m.style.top = (r.bottom + 4 + scrollY) + 'px'; m.style.left = (r.left) + 'px';
+  e.stopPropagation();
+};
+document.addEventListener('click', () => $('dlMenu').style.display = 'none');
+$('dlMenu').onclick = e => { const k = e.target.dataset.dl; if (k) download(k); };
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox' && e.target.type !== 'range') return;
+  if (e.key === 'ArrowLeft') pan(-0.25); else if (e.key === 'ArrowRight') pan(0.25);
+  else if (e.key === '+' || e.key === '=') zoom(0.5); else if (e.key === '-' || e.key === '_') zoom(2);
+  else if (e.key === 'Escape') $('help').style.display = 'none';
+});
+let resizeTimer; window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(render, 120); });
+
+function save(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); }
+function download(kind) {
+  const base = `${view.chrom}_${view.start}-${view.end}`;
+  if (kind === 'json') return save(new Blob([JSON.stringify(data)], { type: 'application/json' }), base + '.json');
+  if (kind === 'tsv') {
+    const thr = state.thr, rows = [['row', 'read_id', 'strand', 'ref_start', 'ref_end', 'm6a_calls_in_view', 'a_sites_in_view', 'frac_m6a', 'read_m6a_whole', 'footprints_in_view'].join('\t')];
+    order.forEach((i, k) => {
+      const r = data.reads[i], c = r.p.filter(p => p >= thr).length;
+      rows.push([k + 1, r.id, r.strand, r.start, r.end, c, r.nsites, r.nsites ? (c / r.nsites).toFixed(4) : '', r.lab.toFixed(4), r.nucF.length].join('\t'));
+    });
+    return save(new Blob([rows.join('\n') + '\n'], { type: 'text/tab-separated-values' }), base + '_reads.tsv');
+  }
+  // PNG: stack the visible canvases (heatmap at full height)
+  const parts = ['ruler', 'genes', 'seq', 'mean', 'heat'].map($).filter(c => c.style.display !== 'none');
+  const dpr = window.devicePixelRatio || 1, w = parts[0].width, pad = Math.round(8 * dpr);
+  const H = parts.reduce((s, c) => s + c.height + pad, pad);
+  const out = document.createElement('canvas'); out.width = w; out.height = H;
+  const ctx = out.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, H);
+  let y = pad; for (const c of parts) { ctx.drawImage(c, 0, y); y += c.height + pad; }
+  out.toBlob(b => save(b, base + '.png'));
+}
+
+// ---------------------------------------------------------------- file picker
+const SLOTS = [
+  { key: 'bam', label: 'Raw Fiber-seq BAM', hint: 'required · MM/ML tags', kind: 'bam' },
+  { key: 'nucBam', label: 'Footprints', hint: 'optional · fibertools BED (or BAM)', kind: ['bed', 'bam'] },
+  { key: 'fasta', label: 'Reference FASTA', hint: 'optional · sequence track', kind: 'fasta' },
+  { key: 'gff', label: 'Genes GFF/GTF', hint: 'optional · gene track', kind: 'gff' },
+];
+let activeSlot = 'bam', fbDir = null;
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const dirOf = p => p ? p.replace(/\/[^/]*$/, '') : null;
+function fmtSize(b) { return b > 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b > 1e6 ? (b / 1e6).toFixed(0) + ' MB' : (b / 1e3).toFixed(0) + ' kB'; }
+
+function buildSlots(paths) {
+  $('slots').innerHTML = SLOTS.map(s => `
+    <div class="slot${s.key === activeSlot ? ' active' : ''}" data-slot="${s.key}">
+      <span class="lbl">${s.label}<small>${s.hint}</small></span>
+      <input id="slot_${s.key}" spellcheck="false" placeholder="click Browse, then pick a file below" value="${esc(paths?.[s.key])}">
+      <button data-browse="${s.key}">Browse</button>
+      <button data-clear="${s.key}" title="Clear">×</button>
+    </div>`).join('');
+}
+function setActive(key) {
+  activeSlot = key;
+  document.querySelectorAll('.slot').forEach(el => el.classList.toggle('active', el.dataset.slot === key));
+  renderList();
+}
+$('slots').addEventListener('click', e => {
+  const b = e.target.dataset.browse, c = e.target.dataset.clear, row = e.target.closest('.slot');
+  if (c) { $('slot_' + c).value = ''; setActive(c); return; }
+  if (b) { setActive(b); const v = $('slot_' + b).value.trim(); if (v) browse(dirOf(v)); return; }
+  if (row) setActive(row.dataset.slot);
+});
+
+let fbData = null;
+async function browse(path) {
+  $('fbList').innerHTML = '<div class="fb-row dim">loading…</div>';
+  try {
+    const j = await (await fetch(`/api/ls?sid=${SID}&path=` + encodeURIComponent(path || ''))).json();
+    if (j.error) throw new Error(j.error);
+    fbData = j; fbDir = j.path; $('fbPath').value = j.path; renderList();
+  } catch (e) { $('fbList').innerHTML = `<div class="fb-row dim">${esc(e.message)}</div>`; }
+}
+function renderList() {
+  if (!fbData) return;
+  const kind = SLOTS.find(s => s.key === activeSlot).kind;
+  const rows = fbData.dirs.map(d => `<div class="fb-row" data-dir="${esc(d)}">📁 <span class="nm">${esc(d)}</span></div>`);
+  for (const f of fbData.files) {
+    const ok = [].concat(kind).includes(f.kind);
+    rows.push(`<div class="fb-row${ok ? '' : ' dim'}" ${ok ? `data-file="${esc(f.name)}"` : ''}>📄 <span class="nm">${esc(f.name)}</span>`
+      + (f.kind === 'bam' && !f.indexed ? '<span class="tag" title="Will be indexed into the local cache on load">no index</span>' : '')
+      + `<span class="sz">${fmtSize(f.size)}</span></div>`);
+  }
+  $('fbList').innerHTML = rows.join('') || '<div class="fb-row dim">no folders or matching files here</div>';
+}
+$('fbList').addEventListener('click', e => {
+  const row = e.target.closest('.fb-row'); if (!row) return;
+  if (row.dataset.dir) browse(fbDir.replace(/\/$/, '') + '/' + row.dataset.dir);
+  else if (row.dataset.file) {
+    $('slot_' + activeSlot).value = fbDir.replace(/\/$/, '') + '/' + row.dataset.file;
+    // after picking the raw BAM, jump to the footprint slot (same folder is usually right)
+    const next = { bam: 'nucBam' }[activeSlot];
+    if (next && !$('slot_' + next).value) setActive(next);
+  }
+});
+$('fbList').addEventListener('dblclick', e => { if (e.target.closest('[data-file]')) loadFiles(); });
+$('fbUp').onclick = () => fbData?.parent && browse(fbData.parent);
+$('fbPath').addEventListener('keydown', e => { if (e.key === 'Enter') browse($('fbPath').value.trim()); });
+
+function openFiles() {
+  const paths = meta?.paths || {};
+  activeSlot = 'bam'; buildSlots(paths);
+  $('loadMsg').textContent = ''; $('loadMsg').className = 'msg';
+  $('filesCancel').style.display = meta?.loaded ? '' : 'none';
+  // shortcuts come from the server: other computers only see the shared folders
+  const label = p => p === '~' ? 'Home' : p.split('/').filter(Boolean).pop();
+  const sc = (meta.roots || []).map(p => [label(p), p]);
+  $('fbShortcuts').innerHTML = sc.map(([l, p]) => `<button data-go="${esc(p)}">${l}</button>`).join('');
+  const rec = meta.recent || [];
+  $('recentWrap').style.display = rec.length ? '' : 'none';
+  $('recent').innerHTML = rec.map((r, i) => `<div data-recent="${i}" title="${esc([r.bam, r.nucBam, r.fasta, r.gff].filter(Boolean).join('\n'))}">`
+    + `${esc(r.bam.split('/').pop())}${r.nucBam ? '  +  ' + esc(r.nucBam.split('/').pop()) : ''}</div>`).join('');
+  $('filesDlg').style.display = 'flex';
+  browse(meta.startDir);
+}
+$('fbShortcuts').onclick = e => { const p = e.target.dataset.go; if (p) browse(p); };
+$('recent').onclick = e => {
+  const i = e.target.closest('[data-recent]')?.dataset.recent; if (i == null) return;
+  const r = meta.recent[+i]; buildSlots(r); setActive('bam'); browse(dirOf(r.bam));
+};
+$('filesBtn').onclick = openFiles;
+$('files').onclick = openFiles;
+$('filesCancel').onclick = () => $('filesDlg').style.display = 'none';
+$('filesLoad').onclick = () => loadFiles();
+
+async function loadFiles() {
+  const body = Object.fromEntries(SLOTS.map(s => [s.key, $('slot_' + s.key).value.trim() || null]));
+  if (!body.bam) { $('loadMsg').textContent = 'Choose a raw Fiber-seq BAM first.'; $('loadMsg').className = 'msg err'; return; }
+  $('loadMsg').textContent = 'Loading… (a BAM without an index is indexed first; this can take a minute)'; $('loadMsg').className = 'msg';
+  $('filesLoad').disabled = true;
+  try {
+    const j = await (await fetch('/api/load', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, sid: SID }) })).json();
+    if (j.error) throw new Error(j.error);
+    $('filesDlg').style.display = 'none';
+    applyMeta(j);
+    if (j.warnings?.length) status(j.warnings.join(' '), true, 8000);
+  } catch (e) { $('loadMsg').textContent = e.message; $('loadMsg').className = 'msg err'; }
+  finally { $('filesLoad').disabled = false; }
+}
+
+// ---------------------------------------------------------------- boot
+function applyMeta(m) {
+  meta = m; data = null; history_ = []; $('backBtn').disabled = true;
+  const noNuc = !meta.nucBam;
+  for (const id of ['nuc', 'nucOnly']) { $(id).disabled = noNuc; if (noNuc) $(id).checked = false; }
+  for (const id of ['nucMin', 'nucMax', 'nucOutline']) $(id).disabled = noNuc;
+  for (const id of ['nucLabel', 'nucOnlyLabel', 'nucSizeLabel', 'nucOutlineLabel']) $(id).style.opacity = noNuc ? .4 : 1;
+  $('files').textContent = meta.bam + (meta.nucBam ? '  +  footprints' : '');
+  document.title = `S${SID} · ${meta.bam.replace(/\.bam$/, '')}`;
+  $('files').title = Object.values(meta.paths).filter(Boolean).join('\n') + '\n\nClick to change files';
+  let v = readHash();
+  if (view && !v) v = meta.contigs.some(c => c.name === view.chrom) ? view : null;
+  const c = meta.contigs.find(c => c.name === 'chrV') || meta.contigs[0];
+  view = null;
+  initialising = true;
+  try { go(v || { chrom: c.name, start: Math.floor(c.length / 2) - 5000, end: Math.floor(c.length / 2) + 5000 }, false); }
+  finally { initialising = false; }
+  // the lead pane announces its view once ready (covers panes that loaded first); others ask for it
+  if (chan && $('link').checked) LEAD ? broadcastView() : chan.postMessage({ type: 'hello', sid: SID });
+}
+
+$('sessChip').textContent = 'Session ' + SID;
+if (EMBED) $('link').parentElement.title = 'Linked panes follow each other\'s region; untick to navigate this pane on its own';
+document.title = `S${SID} · Fiber Browser`;
+(async function init() {
+  // a visitor from another computer without a session number gets their own session (remembered),
+  // so loading files never replaces what the host has open in session 1
+  if (!QS.has('s')) {
+    const probe = await (await fetch('/api/meta?sid=1')).json();
+    if (probe.remote) {
+      let mine = store.get('fb-my-session');
+      if (!mine) { mine = (await (await fetch('/api/session/new')).json()).sid; store.set('fb-my-session', mine); }
+      location.replace(`${location.pathname}?s=${mine}${location.hash}`);
+      return;
+    }
+  }
+  const m = await (await fetch('/api/meta?sid=' + SID)).json();
+  meta = m;
+  if (!m.loaded) { $('files').textContent = 'no files loaded'; openFiles(); return; }
+  applyMeta(m);
+})();
+</script>
+<script src="b/5ec111710aeb/coacc.js?v=5ec111710aeb"></script><!-- EXPERIMENTAL co-accessibility panel: delete this line to remove it -->
+<script src="b/5ec111710aeb/brdu.js?v=5ec111710aeb"></script><!-- EXPERIMENTAL BrdU windows: delete this line to remove it -->
+</body>
+</html>
