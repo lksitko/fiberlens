@@ -1,4 +1,4 @@
-Fiber Browser's worker.js contains a file-reading layer adapted from nanalogue-webassembly
+Fiberlens' worker.js contains a file-reading layer adapted from nanalogue-webassembly
 (https://lab.nanalogue.com, Sathish Thiyagarajan), used with permission under the MIT License:
 
 MIT License

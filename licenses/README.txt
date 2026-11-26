@@ -1,4 +1,4 @@
-Third-party software in the Fiber Browser (browser version)
+Third-party software in Fiberlens
 
 Compiled into fiberbrowser_reader.wasm (licences in this folder):
   nanalogue            nanalogue.txt              (BAM modification parsing; Sathish Thiyagarajan, DNA Replication Lab)

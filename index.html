@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fiber Browser</title>
+<title>Fiberlens</title>
 <style>
   :root {
     --bg: #ffffff; --panel: #f6f7f9; --ink: #1d1f23; --muted: #6b7280; --line: #e3e5e9;
@@ -92,8 +92,8 @@
   .primary { background: #1f6fb2; color: #fff; border-color: #1f6fb2; }
   .primary:hover { background: #185a91; }
 </style>
-<meta name="fb-build" content="5ec111710aeb">
-<script src="b/5ec111710aeb/wasm-host.js?v=5ec111710aeb"></script><!-- browser build: answers /api/* locally -->
+<meta name="fb-build" content="135ea672d9a9">
+<script src="b/135ea672d9a9/wasm-host.js?v=135ea672d9a9"></script><!-- browser build: answers /api/* locally -->
 </head>
 <body>
 <header>
@@ -213,7 +213,7 @@
     <button id="filesCancel">Cancel</button><button id="filesLoad" class="primary">Load</button></div>
 </div></div>
 <div class="modal" id="help"><div>
-  <h3>Fiber Browser</h3>
+  <h3>Fiberlens</h3>
   <table>
     <tr><td>drag heatmap</td><td>pan left / right</td></tr>
     <tr><td>drag ruler or mean track</td><td>select a region to zoom into</td></tr>
@@ -1013,7 +1013,7 @@ function applyMeta(m) {
 
 $('sessChip').textContent = 'Session ' + SID;
 if (EMBED) $('link').parentElement.title = 'Linked panes follow each other\'s region; untick to navigate this pane on its own';
-document.title = `S${SID} · Fiber Browser`;
+document.title = `S${SID} · Fiberlens`;
 (async function init() {
   // a visitor from another computer without a session number gets their own session (remembered),
   // so loading files never replaces what the host has open in session 1
@@ -1032,7 +1032,7 @@ document.title = `S${SID} · Fiber Browser`;
   applyMeta(m);
 })();
 </script>
-<script src="b/5ec111710aeb/coacc.js?v=5ec111710aeb"></script><!-- EXPERIMENTAL co-accessibility panel: delete this line to remove it -->
-<script src="b/5ec111710aeb/brdu.js?v=5ec111710aeb"></script><!-- EXPERIMENTAL BrdU windows: delete this line to remove it -->
+<script src="b/135ea672d9a9/coacc.js?v=135ea672d9a9"></script><!-- EXPERIMENTAL co-accessibility panel: delete this line to remove it -->
+<script src="b/135ea672d9a9/brdu.js?v=135ea672d9a9"></script><!-- EXPERIMENTAL BrdU windows: delete this line to remove it -->
 </body>
 </html>
