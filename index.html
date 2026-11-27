@@ -92,8 +92,8 @@
   .primary { background: #1f6fb2; color: #fff; border-color: #1f6fb2; }
   .primary:hover { background: #185a91; }
 </style>
-<meta name="fb-build" content="135ea672d9a9">
-<script src="b/135ea672d9a9/wasm-host.js?v=135ea672d9a9"></script><!-- browser build: answers /api/* locally -->
+<meta name="fb-build" content="e22dd3c6e232">
+<script src="b/e22dd3c6e232/wasm-host.js?v=e22dd3c6e232"></script><!-- browser build: answers /api/* locally -->
 </head>
 <body>
 <header>
@@ -121,6 +121,8 @@
   </div>
 </header>
 <div class="controls">
+  <label id="modLabel" style="display:none" title="This BAM carries more than one modification: choose which one to show. A combined entry adds the probabilities of modifications of the same base at each position (e.g. 5mC + 5hmC)">Modification
+    <select id="modSel"></select></label>
   <label>Sort
     <select id="sort">
       <option value="cluster">cluster (m6A)</option>
@@ -226,7 +228,7 @@
     <tr><td>New window</td><td>open another session with its own files; tick "link view" in both windows to keep them on the same region. If the windows use different references, load each one's reference FASTA: the references are aligned once (minimap2) and linked regions are converted through that alignment, so insertions line up</td></tr>
     <tr><td>Files</td><td>choose the raw BAM, footprint BAM, FASTA and GFF; double-click a file to load straight away</td></tr>
   </table>
-  <p style="color:var(--muted);margin-bottom:0">m6A calls come from MM/ML tags (A+a). Mean accessibility = methylated A / all A sites on the read's strand, among the displayed reads. Footprints come from a fibertools BED (ft extract --nuc) or ns/nl tags in a BAM. The view is kept in the URL, so you can bookmark it.</p>
+  <p style="color:var(--muted);margin-bottom:0">Modification calls come from MM/ML tags (m6A = A+a). If the BAM carries several modifications (e.g. 5mC C+m and 5hmC C+h), choose one under Modification; a combined entry adds their probabilities per position. Mean accessibility = modified sites / all sites of that base on the read's strand, among the displayed reads. Footprints come from a fibertools BED (ft extract --nuc) or ns/nl tags in a BAM. The view is kept in the URL, so you can bookmark it.</p>
 </div></div>
 
 <script>
@@ -260,6 +262,36 @@ const state = {
   get nmin() { return parseInt($('nucMin').value) || 0; },
   get nmax() { return parseInt($('nucMax').value) || 0; },
 };
+
+// ---------------------------------------------------------------- which modification (when the BAM has several)
+// meta.mods: [{id: "C+m", name: "5mC", base: "C", kind: "m6a" | "brdu", ...}], first = default. kind "m6a" = the
+// dot view used for every non-BrdU modification. The labels below say "m6A" in the HTML and are renamed here.
+function modOpt() {
+  const ms = (meta && meta.mods) || [];
+  return ms.find(o => o.id === $('modSel').value) || ms[0] || { id: '', name: 'm6A', base: 'A', kind: (meta && meta.mod) || 'm6a' };
+}
+const modText = [];
+for (const el of document.querySelectorAll('.controls label, .controls .group > span, .controls option, .track-title, .track-title .legend'))
+  for (const n of el.childNodes) if (n.nodeType === 3 && /m6A/.test(n.nodeValue)) modText.push([n, n.nodeValue]);
+const modTitled = [...document.querySelectorAll('.controls [title*="m6A"], .controls[title*="m6A"]')].map(el => [el, el.title]);
+function relabelMod() {
+  const o = modOpt();
+  if (o.kind === 'brdu') return;      // brdu.js has its own wording
+  const sub = t => t.replace(/m6A/g, o.name).replace(/\bA sites\b/g, o.base + ' sites');
+  for (const [n, t] of modText) n.nodeValue = sub(t);
+  for (const [el, t] of modTitled) el.title = sub(t);
+}
+function fillModSel() {
+  const ms = meta.mods || [];
+  $('modSel').innerHTML = ms.map(o => `<option value="${o.id}">${o.name}  (${o.tags})</option>`).join('');
+  $('modLabel').style.display = ms.length > 1 ? '' : 'none';
+}
+function applyMod() {
+  meta.mod = modOpt().kind;
+  document.dispatchEvent(new Event('fb-modchange'));    // brdu.js switches its view on / off
+  relabelMod();
+}
+$('modSel').onchange = () => { applyMod(); writeHash(); fetchRegion(); };
 
 function fmt(n) { return Math.round(n).toLocaleString('en-US'); }
 function fmtW(w) { return w >= 1e6 ? (w/1e6).toFixed(w%1e6?1:0)+' Mb' : w >= 1e3 ? (+(w/1e3).toFixed(1))+' kb' : w+' bp'; }
@@ -357,7 +389,7 @@ function updateHeader() {
   $('width').textContent = fmtW(view.end - view.start);
 }
 function writeHash() {
-  const p = new URLSearchParams({ r: `${view.chrom}:${view.start}-${view.end}`, sort: state.sort, thr: $('thr').value,
+  const p = new URLSearchParams({ r: `${view.chrom}:${view.start}-${view.end}`, mod: $('modSel').value, sort: state.sort, thr: $('thr').value,
     n: state.n, span: +state.span, strand: state.strand, fmin: $('fmin').value, fmax: $('fmax').value, nuc: +$('nuc').checked, rowh: $('rowh').value,
     nmin: $('nucMin').value, nmax: $('nucMax').value, outline: $('nucOutline').value, roi: roiText() });
   history.replaceState(null, '', '#' + p.toString());
@@ -375,6 +407,7 @@ function saveShared(o) {
 function readHash() {
   // a pane reloaded inside the workspace has no hash of its own: fall back to its last saved view
   const p = new URLSearchParams(location.hash.slice(1) || store.get('fb-hash-' + SID) || '');
+  if (p.get('mod') && (meta.mods || []).some(o => o.id === p.get('mod'))) $('modSel').value = p.get('mod');
   if (p.get('sort')) $('sort').value = p.get('sort');
   if (p.get('thr')) $('thr').value = p.get('thr');
   if (p.get('n')) $('nreads').value = p.get('n');
@@ -399,7 +432,8 @@ async function fetchRegion() {
   $('loading').style.display = 'block';
   const want = { ...view };
   const q = new URLSearchParams({ chrom: view.chrom, start: view.start, end: view.end, n: state.n, thr: state.thr,
-    span: +state.span, seed, sid: SID, nmin: state.nmin, nmax: state.nmax, strand: state.strand, fmin: state.fmin, fmax: state.fmax });
+    span: +state.span, seed, sid: SID, nmin: state.nmin, nmax: state.nmax, strand: state.strand, fmin: state.fmin, fmax: state.fmax,
+    mod: $('modSel').value });
   try {
     const r = await fetch('/api/region?' + q, { signal: fetchCtl.signal });
     const j = await r.json();
@@ -435,7 +469,7 @@ function prepare() {
   const sl = { '+': 'forward', '-': 'reverse' }[state.strand];
   const filt = state.fmin || state.fmax;
   $('ncount').textContent = `n = ${data.n}` + (sl ? ` ${sl}` : '')
-    + (filt ? ` (${data.passedExact ? '' : '~'}${fmt(data.passed)} of ${fmt(data.total)} reads pass the m6A filter)`
+    + (filt ? ` (${data.passedExact ? '' : '~'}${fmt(data.passed)} of ${fmt(data.total)} reads pass the ${modOpt().name} filter)`
             : data.total > data.n ? ` (sampled from ${fmt(data.total)})` : '');
   drawLabHist();
   $('files').textContent = meta.bam + (meta.nucBam ? '  +  footprints' : '');
@@ -466,7 +500,7 @@ function drawLabHist() {
   for (const t of [lo, hi]) if (t) ctx.fillRect(Math.min(HIST_W - 1, t / HIST_MAX * HIST_W), 0, 1, HIST_H);
   const sorted = [...vals].sort((a, b) => a - b), med = sorted[Math.floor(sorted.length / 2)];
   $('labMed').textContent = `median ${(med * 100).toFixed(1)}%`;
-  $('labHist').title = `Whole-read m6A labelling of ${vals.length} reads (0–${HIST_MAX * 100}%; last bin includes higher). `
+  $('labHist').title = `Whole-read ${modOpt().name} labelling of ${vals.length} reads (0–${HIST_MAX * 100}%; last bin includes higher). `
     + `Median ${(med * 100).toFixed(1)}%, ${(100 * sorted.filter(v => v < 0.02).length / vals.length).toFixed(0)}% of reads below 2%. Click to set the minimum.`;
 }
 $('labHist').addEventListener('click', e => {
@@ -707,7 +741,7 @@ function showTip(e) {
   let html = `<div class="h">${view.chrom}:${fmt(bp + 1)}</div>`;
   if (data.seq) html += `<span class="k">base</span> ${data.seq[rel] || ''}<br>`;
   const m = data.curves?.m6a[px], nu = data.curves?.nuc[px];
-  html += `<span class="k">mean m6A</span> ${isNaN(m) ? '–' : m.toFixed(3)}`;
+  html += `<span class="k">mean ${modOpt().name}</span> ${isNaN(m) ? '–' : m.toFixed(3)}`;
   if (state.nuc) html += `<br><span class="k">nuc occupancy</span> ${isNaN(nu) ? '–' : nu.toFixed(3)}`;
   const inHeat = e.target === $('heat');
   if (inHeat && rowLayout.rowH >= 1) {
@@ -718,9 +752,9 @@ function showTip(e) {
       for (let i = 0; i < r.c.length; i++) if (Math.abs(r.c[i] - rel) <= tol && (!best || r.p[i] > best)) best = r.p[i];
       const inNuc = r.nucF.find(([a, b]) => rel >= a && rel < b), anyFp = r.nuc.find(([a, b]) => rel >= a && rel < b);
       html += `<br><br><span class="k">read</span> ${r.id.slice(0, 8)}… (${r.strand})`
-        + `<br><span class="k">read m6A</span> ${(r.lab * 100).toFixed(2)}% of A (whole read)`
+        + `<br><span class="k">read ${modOpt().name}</span> ${(r.lab * 100).toFixed(2)}% of ${modOpt().base} (whole read)`
         + `<br><span class="k">span</span> ${fmt(r.start + 1)}–${fmt(r.end)} (${fmtW(r.end - r.start)})`
-        + `<br><span class="k">m6A here</span> ${rel < r.s || rel >= r.e ? 'not covered' : best ? `p=${(best / 255).toFixed(2)}` : 'none (p<0.5)'}`;
+        + `<br><span class="k">${modOpt().name} here</span> ${rel < r.s || rel >= r.e ? 'not covered' : best ? `p=${(best / 255).toFixed(2)}` : 'none (p<0.5)'}`;
       if (state.nuc && !r.hasNuc) html += `<br><span class="k">footprint</span> none called for this read (absent from file)`;
       if (state.nuc && r.hasNuc) html += `<br><span class="k">footprint</span> ${inNuc ? `${fmt(data.start + inNuc[0] + 1)}–${fmt(data.start + inNuc[1])} (${inNuc[1] - inNuc[0]} bp)`
         : anyFp ? `no (${anyFp[1] - anyFp[0]} bp footprint outside size filter)` : 'no'}`;
@@ -1000,7 +1034,9 @@ function applyMeta(m) {
   $('files').textContent = meta.bam + (meta.nucBam ? '  +  footprints' : '');
   document.title = `S${SID} · ${meta.bam.replace(/\.bam$/, '')}`;
   $('files').title = Object.values(meta.paths).filter(Boolean).join('\n') + '\n\nClick to change files';
+  fillModSel();
   let v = readHash();
+  applyMod();
   if (view && !v) v = meta.contigs.some(c => c.name === view.chrom) ? view : null;
   const c = meta.contigs.find(c => c.name === 'chrV') || meta.contigs[0];
   view = null;
@@ -1032,7 +1068,7 @@ document.title = `S${SID} · Fiberlens`;
   applyMeta(m);
 })();
 </script>
-<script src="b/135ea672d9a9/coacc.js?v=135ea672d9a9"></script><!-- EXPERIMENTAL co-accessibility panel: delete this line to remove it -->
-<script src="b/135ea672d9a9/brdu.js?v=135ea672d9a9"></script><!-- EXPERIMENTAL BrdU windows: delete this line to remove it -->
+<script src="b/e22dd3c6e232/coacc.js?v=e22dd3c6e232"></script><!-- EXPERIMENTAL co-accessibility panel: delete this line to remove it -->
+<script src="b/e22dd3c6e232/brdu.js?v=e22dd3c6e232"></script><!-- EXPERIMENTAL BrdU windows: delete this line to remove it -->
 </body>
 </html>

@@ -1,6 +1,6 @@
 # Fiberlens
 
-Built files of Fiberlens, a single-molecule viewer for m6A accessibility, footprints and BrdU, served by
+Built files of Fiberlens, a single-molecule viewer for base modifications (m6A, 5mC, 5hmC, BrdU, ...) and footprints, served by
 GitHub Pages. Everything runs in the visitor's browser (WebAssembly + Pyodide); files a visitor opens are read locally and never uploaded.
 
 BAM reading by [nanalogue](https://github.com/DNAReplicationLab/nanalogue). Third-party licences: `licenses/`.
